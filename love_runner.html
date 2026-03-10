@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Camino al Amor 💕</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Pacifico&family=Nunito:wght@400;600;700&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #1a0a1e;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Nunito', sans-serif;
+    overflow: hidden;
+  }
+
+  #gameContainer {
+    position: relative;
+    width: 800px;
+    max-width: 100vw;
+  }
+
+  #title {
+    text-align: center;
+    color: #ff9ec4;
+    font-family: 'Pacifico', cursive;
+    font-size: 2.2em;
+    margin-bottom: 10px;
+    text-shadow: 0 0 20px #ff6ea0, 0 0 40px #ff6ea055;
+    letter-spacing: 2px;
+  }
+
+  canvas {
+    display: block;
+    border-radius: 20px;
+    border: 2px solid #ff9ec455;
+    box-shadow: 0 0 40px #ff6ea033, 0 0 80px #c065ff22;
+  }
+
+  #ui {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 8px 10px;
+    color: #ffcce0;
+    font-size: 1em;
+    font-weight: 700;
+  }
+
+  #score { font-size: 1.3em; color: #ff9ec4; text-shadow: 0 0 10px #ff6ea0; }
+  #controls { font-size: 0.8em; color: #c090b0; }
+
+  #overlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(26,10,30,0.88);
+    border-radius: 20px;
+    z-index: 10;
+  }
+
+  #overlay h2 {
+    font-family: 'Pacifico', cursive;
+    color: #ff9ec4;
+    font-size: 2em;
+    margin-bottom: 12px;
+    text-shadow: 0 0 20px #ff6ea0;
+  }
+
+  #overlay p {
+    color: #ffcce0;
+    font-size: 1em;
+    margin: 4px 0;
+    text-align: center;
+  }
+
+  #startBtn {
+    margin-top: 20px;
+    padding: 12px 36px;
+    background: linear-gradient(135deg, #ff6ea0, #c065ff);
+    color: white;
+    border: none;
+    border-radius: 50px;
+    font-family: 'Pacifico', cursive;
+    font-size: 1.2em;
+    cursor: pointer;
+    box-shadow: 0 4px 20px #ff6ea066;
+    transition: transform 0.1s, box-shadow 0.1s;
+  }
+  #startBtn:hover { transform: scale(1.06); box-shadow: 0 6px 30px #ff6ea099; }
+
+  #endMsg {
+    font-family: 'Pacifico', cursive;
+    font-size: 1.4em;
+    color: #ffd6e8;
+    text-align: center;
+    margin: 10px 0;
+    text-shadow: 0 0 20px #ff9ec4;
+  }
+</style>
+</head>
+<body>
+
+<div id="gameContainer">
+  <div id="title">💕 Camino al Amor 💕</div>
+  <div id="ui">
+    <span id="score">❤️ 0</span>
+    <span id="controls">ESPACIO / TAP = Saltar</span>
+  </div>
+  <canvas id="gameCanvas" width="800" height="320"></canvas>
+  <div id="overlay">
+    <h2>💕 Camino al Amor</h2>
+    <p>Ella corre hacia él, supera todos los obstáculos</p>
+    <p>y descubre que el amor siempre encuentra el camino.</p>
+    <p style="margin-top:10px; font-size:0.85em; color:#c090b0;">❤️ Corazones = puntos &nbsp;|&nbsp; 💌 Cartas = velocidad &nbsp;|&nbsp; 🌸 Flores = protección</p>
+    <button id="startBtn">¡Comenzar! 💖</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const scoreEl = document.getElementById('score');
+const startBtn = document.getElementById('startBtn');
+
+const W = canvas.width, H = canvas.height;
+const GROUND = H - 60;
+
+// ── Paleta ──
+const PINK = '#ff6ea0';
+const PURPLE = '#c065ff';
+const LIGHTPINK = '#ffd6e8';
+const SKY1 = '#2d0a3a';
+const SKY2 = '#1a0a1e';
+
+// ── Estado global ──
+let state = 'menu'; // menu | playing | dead | win
+let score = 0, highScore = 0;
+let frameCount = 0;
+let speed = 4;
+let shielded = false;
+let shieldTimer = 0;
+let winTimer = 0;
+let winTriggered = false;
+let particles = [];
+let stars = [];
+
+// ── Personajes ──
+const player = {
+  x: 120, y: GROUND, w: 36, h: 58,
+  vy: 0, jumping: false, ducking: false,
+  frame: 0, frameTimer: 0
+};
+
+const boyX = W + 60; // entrará al ganar
+
+// ── Colecciones ──
+let obstacles = [];
+let collectibles = [];
+let clouds = [];
+let heartParticles = [];
+
+// ── Estrellas de fondo ──
+function initStars() {
+  stars = [];
+  for (let i = 0; i < 60; i++) {
+    stars.push({
+      x: Math.random() * W,
+      y: Math.random() * (GROUND - 40),
+      r: Math.random() * 1.5 + 0.3,
+      a: Math.random(),
+      speed: Math.random() * 0.3 + 0.1
+    });
+  }
+}
+initStars();
+
+// ── Nubes decorativas ──
+function spawnCloud() {
+  clouds.push({ x: W + 50, y: 30 + Math.random() * 80, w: 80 + Math.random() * 60, speed: 0.6 + Math.random() * 0.4 });
+}
+
+// ── Obstáculos ──
+const obstacleTypes = [
+  { type: 'clock',  label: '⏰', w: 34, h: 44, color: '#e0a060', desc: 'Reloj' },
+  { type: 'rain',   label: '🌧',  w: 38, h: 38, color: '#6ab0e0', desc: 'Lluvia' },
+  { type: 'wall',   label: null,  w: 28, h: 50, color: '#9060a0', desc: 'Muro' },
+  { type: 'wind',   label: '💨',  w: 42, h: 30, color: '#a0d0ff', desc: 'Viento', low: true },
+];
+
+const collectibleTypes = [
+  { type: 'heart',   label: '❤️',  pts: 50, color: '#ff4488' },
+  { type: 'letter',  label: '💌',  pts: 30, color: '#ffaacc' },
+  { type: 'flower',  label: '🌸',  pts: 20, color: '#ffaad0' },
+];
+
+function spawnObstacle() {
+  const t = obstacleTypes[Math.floor(Math.random() * obstacleTypes.length)];
+  const yOff = t.low ? -(t.h / 2 + 10) : 0;
+  obstacles.push({
+    ...t,
+    x: W + 20,
+    y: GROUND - t.h + yOff,
+  });
+}
+
+function spawnCollectible() {
+  const t = collectibleTypes[Math.floor(Math.random() * collectibleTypes.length)];
+  obstacles.push({
+    ...t,
+    x: W + 20,
+    y: GROUND - 70 - Math.random() * 60,
+    isCollectible: true
+  });
+}
+
+// ── Partículas de corazón ──
+function emitHearts(x, y, count = 5) {
+  for (let i = 0; i < count; i++) {
+    heartParticles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 3,
+      vy: -Math.random() * 3 - 1,
+      life: 1, size: 8 + Math.random() * 8
+    });
+  }
+}
+
+// ── Dibujo de personajes ──
+function drawGirl(x, y, frame, duck) {
+  ctx.save();
+  const runOff = duck ? 0 : (frame % 2 === 0 ? 2 : -2);
+
+  // Sombra suave
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.ellipse(x + 18, GROUND + 4, 18, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (duck) {
+    // Agachada
+    ctx.fillStyle = '#f5c0c8';
+    ctx.beginPath(); ctx.ellipse(x+18, y+12, 13, 13, 0, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#2a1a2e';
+    ctx.fillRect(x+4, y+20, 26, 12);
+    ctx.fillStyle = '#1a0a1e';
+    for(let i=0;i<5;i++){
+      ctx.beginPath();ctx.arc(x+9+i*5, y+14, 3,0,Math.PI*2);ctx.fill();
+    }
+    ctx.restore(); return;
+  }
+
+  const bodyY = y + runOff;
+
+  // Piernas (animadas)
+  const leg = frame % 4;
+  ctx.fillStyle = '#d4a0c0';
+  // Pierna izq
+  ctx.save();
+  ctx.translate(x + 13, bodyY + 42);
+  ctx.rotate(leg < 2 ? 0.3 : -0.3);
+  ctx.fillRect(-4, 0, 8, 18);
+  ctx.restore();
+  // Pierna der
+  ctx.save();
+  ctx.translate(x + 23, bodyY + 42);
+  ctx.rotate(leg < 2 ? -0.3 : 0.3);
+  ctx.fillRect(-4, 0, 8, 18);
+  ctx.restore();
+  // Zapatos
+  ctx.fillStyle = '#c04080';
+  ctx.beginPath(); ctx.ellipse(x+12 + (leg<2?-2:2), bodyY+60, 7, 4, 0, 0, Math.PI); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+24 + (leg<2?2:-2), bodyY+60, 7, 4, 0, 0, Math.PI); ctx.fill();
+
+  // Falda / cuerpo
+  ctx.fillStyle = '#e8406a';
+  ctx.beginPath();
+  ctx.moveTo(x+6, bodyY+38);
+  ctx.lineTo(x+30, bodyY+38);
+  ctx.lineTo(x+34, bodyY+56);
+  ctx.lineTo(x+2, bodyY+56);
+  ctx.closePath();
+  ctx.fill();
+
+  // Torso
+  ctx.fillStyle = '#ff7aaa';
+  ctx.fillRect(x+8, bodyY+20, 20, 20);
+
+  // Brazos
+  ctx.strokeStyle = '#f5a0b8'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x+10, bodyY+24);
+  ctx.lineTo(x + (leg<2 ? 2 : 18), bodyY + (leg<2 ? 38 : 30));
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x+26, bodyY+24);
+  ctx.lineTo(x + (leg<2 ? 34 : 14), bodyY + (leg<2 ? 30 : 38));
+  ctx.stroke();
+
+  // Cabeza
+  ctx.fillStyle = '#f5c0c8';
+  ctx.beginPath(); ctx.arc(x+18, bodyY+13, 13, 0, Math.PI*2); ctx.fill();
+
+  // Cabello oscuro
+  ctx.fillStyle = '#2a1018';
+  ctx.beginPath();
+  ctx.arc(x+18, bodyY+11, 13, Math.PI, Math.PI*2); ctx.fill();
+  ctx.fillRect(x+5, bodyY+5, 9, 14); // lado izq
+  ctx.fillRect(x+21, bodyY+4, 10, 12); // lado der
+  // Mechón
+  ctx.beginPath();
+  ctx.moveTo(x+18, bodyY+3);
+  ctx.quadraticCurveTo(x+24, bodyY-4, x+28, bodyY+2);
+  ctx.lineWidth = 3; ctx.strokeStyle = '#2a1018'; ctx.stroke();
+
+  // Ojos
+  ctx.fillStyle = '#1a0a1e';
+  ctx.beginPath(); ctx.arc(x+14, bodyY+14, 2.5, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x+22, bodyY+14, 2.5, 0, Math.PI*2); ctx.fill();
+  // Brillo
+  ctx.fillStyle = 'white';
+  ctx.beginPath(); ctx.arc(x+15, bodyY+13, 1, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x+23, bodyY+13, 1, 0, Math.PI*2); ctx.fill();
+  // Sonrisa
+  ctx.strokeStyle = '#c04060'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(x+18, bodyY+17, 4, 0.2, Math.PI-0.2); ctx.stroke();
+  // Mejillas
+  ctx.fillStyle = 'rgba(255,100,120,0.35)';
+  ctx.beginPath(); ctx.ellipse(x+12, bodyY+17, 4, 2.5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+24, bodyY+17, 4, 2.5, 0, 0, Math.PI*2); ctx.fill();
+
+  // Escudo
+  if (shielded) {
+    ctx.strokeStyle = `rgba(255,180,220,${0.4 + Math.sin(frameCount*0.2)*0.3})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x+18, bodyY+28, 28, 0, Math.PI*2); ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function drawBoy(x, y, waving) {
+  ctx.save();
+  const wave = waving ? Math.sin(frameCount * 0.12) * 0.4 : 0;
+
+  // Sombra
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.beginPath(); ctx.ellipse(x+18, GROUND+4, 18, 5, 0, 0, Math.PI*2); ctx.fill();
+
+  // Piernas
+  ctx.fillStyle = '#3a5080';
+  ctx.fillRect(x+8, y+40, 10, 18);
+  ctx.fillRect(x+22, y+40, 10, 18);
+  // Zapatos
+  ctx.fillStyle = '#1a2a40';
+  ctx.beginPath(); ctx.ellipse(x+12, y+58, 8, 4, 0, 0, Math.PI); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+28, y+58, 8, 4, 0, 0, Math.PI); ctx.fill();
+
+  // Cuerpo
+  ctx.fillStyle = '#5090d0';
+  ctx.fillRect(x+6, y+20, 26, 22);
+  // Cuello
+  ctx.fillStyle = '#f5c8b0';
+  ctx.fillRect(x+14, y+14, 10, 8);
+
+  // Brazo izq (quieto)
+  ctx.strokeStyle = '#5090d0'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x+8, y+26); ctx.lineTo(x+1, y+40); ctx.stroke();
+  // Brazo der (saludando)
+  ctx.save();
+  ctx.translate(x+30, y+26);
+  ctx.rotate(-0.5 + wave);
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(8, -16); ctx.stroke();
+  ctx.restore();
+
+  // Cabeza
+  ctx.fillStyle = '#f5c8b0';
+  ctx.beginPath(); ctx.arc(x+18, y+11, 13, 0, Math.PI*2); ctx.fill();
+
+  // Cabello oscuro corto
+  ctx.fillStyle = '#1a1020';
+  ctx.beginPath(); ctx.arc(x+18, y+9, 13, Math.PI, Math.PI*2); ctx.fill();
+  ctx.fillRect(x+6, y+5, 24, 8);
+
+  // Ojos
+  ctx.fillStyle = '#1a0a1e';
+  ctx.beginPath(); ctx.arc(x+14, y+12, 2.5, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x+22, y+12, 2.5, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = 'white';
+  ctx.beginPath(); ctx.arc(x+15, y+11, 1, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x+23, y+11, 1, 0, Math.PI*2); ctx.fill();
+  // Sonrisa
+  ctx.strokeStyle = '#a05030'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(x+18, y+15, 4, 0.2, Math.PI-0.2); ctx.stroke();
+  // Mejillas
+  ctx.fillStyle = 'rgba(220,120,100,0.3)';
+  ctx.beginPath(); ctx.ellipse(x+12, y+15, 4, 2.5, 0, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x+24, y+15, 4, 2.5, 0, 0, Math.PI*2); ctx.fill();
+
+  ctx.restore();
+}
+
+// ── Dibujo de obstáculos/colectibles ──
+function drawObstacle(o) {
+  ctx.save();
+  if (o.isCollectible) {
+    ctx.font = '26px serif';
+    ctx.textAlign = 'center';
+    // Flotación
+    const fl = Math.sin(frameCount * 0.08 + o.x * 0.01) * 4;
+    ctx.fillText(o.label, o.x + o.w / 2, o.y + fl);
+  } else {
+    switch (o.type) {
+      case 'clock':
+        // Reloj circular
+        ctx.fillStyle = '#c08040';
+        ctx.beginPath(); ctx.arc(o.x+17, o.y+20, 17, 0, Math.PI*2); ctx.fill();
+        ctx.strokeStyle = '#e0c070'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(o.x+17, o.y+20, 17, 0, Math.PI*2); ctx.stroke();
+        ctx.strokeStyle = '#1a0a1e'; ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(o.x+17, o.y+20);
+        ctx.lineTo(o.x+17, o.y+8);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(o.x+17, o.y+20);
+        ctx.lineTo(o.x+27, o.y+22);
+        ctx.stroke();
+        ctx.font = '16px serif'; ctx.textAlign = 'center';
+        ctx.fillText('⏰', o.x+17, o.y+44);
+        break;
+      case 'rain':
+        ctx.fillStyle = '#6090c0';
+        ctx.beginPath();
+        ctx.ellipse(o.x+19, o.y+12, 18, 10, 0, 0, Math.PI*2); ctx.fill();
+        // Gotas
+        for (let i=0; i<4; i++) {
+          ctx.fillStyle = `rgba(100,160,220,${0.6+Math.sin(frameCount*0.15+i)*0.3})`;
+          const dy = ((frameCount * 0.12 + i * 6) % 18);
+          ctx.beginPath();
+          ctx.moveTo(o.x + 8 + i*8, o.y+18+dy);
+          ctx.lineTo(o.x + 5 + i*8, o.y+25+dy);
+          ctx.lineTo(o.x + 11 + i*8, o.y+25+dy);
+          ctx.closePath(); ctx.fill();
+        }
+        break;
+      case 'wall':
+        const grad = ctx.createLinearGradient(o.x, o.y, o.x+o.w, o.y);
+        grad.addColorStop(0, '#7040a0');
+        grad.addColorStop(1, '#9060c0');
+        ctx.fillStyle = grad;
+        ctx.fillRect(o.x, o.y, o.w, o.h);
+        // Ladrillos
+        ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1;
+        for (let row=0; row<3; row++) {
+          const off = row%2===0 ? 0 : 7;
+          for (let col=0; col<3; col++) {
+            ctx.strokeRect(o.x+off+col*14-4, o.y+row*17, 13, 16);
+          }
+        }
+        break;
+      case 'wind':
+        ctx.strokeStyle = '#80c8ff'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+        for (let i=0; i<3; i++) {
+          const xOff = ((frameCount*1.5 + i*14) % 42) - 20;
+          ctx.globalAlpha = 0.4 + i*0.2;
+          ctx.beginPath();
+          ctx.moveTo(o.x + xOff, o.y + i*9 + 6);
+          ctx.quadraticCurveTo(o.x+15+xOff, o.y+i*9, o.x+30+xOff, o.y+i*9+6);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        ctx.font = '20px serif'; ctx.textAlign = 'center';
+        ctx.fillText('💨', o.x+21, o.y+28);
+        break;
+    }
+  }
+  ctx.restore();
+}
+
+// ── Fondo ──
+let bgOffset = 0;
+function drawBackground() {
+  // Degradado cielo
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, GROUND);
+  skyGrad.addColorStop(0, '#2d0a3a');
+  skyGrad.addColorStop(0.6, '#1a0a1e');
+  skyGrad.addColorStop(1, '#3a1030');
+  ctx.fillStyle = skyGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Estrellas
+  stars.forEach(s => {
+    s.a += s.speed * 0.02;
+    ctx.fillStyle = `rgba(255,200,220,${0.3 + Math.sin(s.a)*0.5})`;
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill();
+  });
+
+  // Luna
+  ctx.fillStyle = '#ffe8f0';
+  ctx.beginPath(); ctx.arc(680, 50, 28, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#2d0a3a';
+  ctx.beginPath(); ctx.arc(690, 45, 24, 0, Math.PI*2); ctx.fill();
+
+  // Nubes
+  clouds.forEach(c => {
+    ctx.fillStyle = 'rgba(255,150,190,0.12)';
+    ctx.beginPath(); ctx.ellipse(c.x, c.y, c.w/2, 16, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(c.x-c.w*0.25, c.y+6, c.w*0.3, 12, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(c.x+c.w*0.25, c.y+4, c.w*0.35, 13, 0, 0, Math.PI*2); ctx.fill();
+  });
+
+  // Suelo
+  const groundGrad = ctx.createLinearGradient(0, GROUND, 0, H);
+  groundGrad.addColorStop(0, '#4a1030');
+  groundGrad.addColorStop(1, '#2a0818');
+  ctx.fillStyle = groundGrad;
+  ctx.fillRect(0, GROUND, W, H - GROUND);
+
+  // Línea del suelo brillante
+  ctx.strokeStyle = '#ff6ea066';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(0, GROUND); ctx.lineTo(W, GROUND); ctx.stroke();
+
+  // Patrón de suelo
+  bgOffset = (bgOffset + speed) % 40;
+  ctx.strokeStyle = 'rgba(255,110,160,0.12)';
+  ctx.lineWidth = 1;
+  for (let x = -bgOffset; x < W; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x, GROUND); ctx.lineTo(x+20, H); ctx.stroke();
+  }
+
+  // Arbustos decorativos (parallax)
+  const bushOff = (bgOffset * 0.5) % 200;
+  for (let bx = -bushOff; bx < W + 50; bx += 200) {
+    ctx.fillStyle = 'rgba(200,80,120,0.25)';
+    ctx.beginPath(); ctx.arc(bx + 30, GROUND - 10, 18, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(bx + 48, GROUND - 8, 14, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(bx + 15, GROUND - 6, 12, 0, Math.PI*2); ctx.fill();
+  }
+}
+
+// ── Detección de colisión ──
+function collides(a, b) {
+  const margin = 8;
+  return (
+    a.x + margin < b.x + b.w - margin &&
+    a.x + a.w - margin > b.x + margin &&
+    a.y + margin < b.y + b.h &&
+    a.y + a.h > b.y + margin
+  );
+}
+
+// ── Jump ──
+function jump() {
+  if (!player.jumping && state === 'playing') {
+    player.vy = -14;
+    player.jumping = true;
+  }
+}
+
+// ── Reset ──
+function reset(startPlaying = true) {
+  score = 0;
+  frameCount = 0;
+  speed = 4;
+  obstacles = [];
+  collectibles = [];
+  clouds = [];
+  heartParticles = [];
+  shielded = false;
+  shieldTimer = 0;
+  winTimer = 0;
+  winTriggered = false;
+  player.y = GROUND - player.h;
+  player.vy = 0;
+  player.jumping = false;
+  player.ducking = false;
+  player.frame = 0;
+  player.frameTimer = 0;
+  state = startPlaying ? 'playing' : 'menu';
+}
+
+// ── Mostrar overlay ──
+function showOverlay(title, msg, btnText, extra = '') {
+  overlay.innerHTML = `
+    <h2>${title}</h2>
+    <p>${msg}</p>
+    ${extra}
+    <button id="startBtn">${btnText}</button>
+  `;
+  overlay.style.display = 'flex';
+  document.getElementById('startBtn').onclick = () => {
+    overlay.style.display = 'none';
+    reset(true);
+  };
+}
+
+// ── Loop principal ──
+let boyWinX = W + 60;
+
+function update() {
+  if (state !== 'playing' && state !== 'win') return;
+  frameCount++;
+
+  if (state === 'win') {
+    winTimer++;
+    // Mueve al chico hacia el centro
+    boyWinX = Math.max(W/2 - 50, boyWinX - 3);
+    // Mueve a la chica hacia el chico
+    if (player.x < boyWinX - 50) player.x += 2;
+    // Fin de la escena
+    if (winTimer > 160) {
+      overlay.innerHTML = `
+        <h2>💕 ¡Lo lograste!</h2>
+        <div id="endMsg">"El amor siempre encuentra el camino."</div>
+        <p>Puntuación: <strong style="color:#ff9ec4">${score}</strong></p>
+        <button id="startBtn">Jugar de nuevo 💖</button>
+      `;
+      overlay.style.display = 'flex';
+      document.getElementById('startBtn').onclick = () => {
+        overlay.style.display = 'none';
+        boyWinX = W + 60;
+        reset(true);
+      };
+      state = 'winscreen';
+    }
+    emitHearts(player.x + 18, player.y, 1);
+    updateParticles();
+    return;
+  }
+
+  // Velocidad progresiva
+  speed = 4 + Math.min(frameCount / 600, 4);
+
+  // Condición de victoria (distancia)
+  if (score > 2000 && !winTriggered) {
+    winTriggered = true;
+    boyWinX = W + 60;
+    state = 'win';
+    emitHearts(W/2, H/2, 20);
+    return;
+  }
+
+  // Score por tiempo
+  if (frameCount % 6 === 0) score++;
+  scoreEl.textContent = `❤️ ${score}`;
+
+  // Spawn
+  const spawnInterval = Math.max(60, 110 - frameCount / 40);
+  if (frameCount % Math.floor(spawnInterval) === 0) {
+    if (Math.random() < 0.75) spawnObstacle();
+    else spawnCollectible();
+  }
+  if (frameCount % 180 === 0) spawnCloud();
+
+  // Nubes
+  clouds.forEach(c => c.x -= c.speed);
+  clouds = clouds.filter(c => c.x > -150);
+
+  // Jugador
+  player.vy += 0.7; // gravedad
+  player.y += player.vy;
+  if (player.y >= GROUND - player.h) {
+    player.y = GROUND - player.h;
+    player.vy = 0;
+    player.jumping = false;
+  }
+
+  // Animación
+  player.frameTimer++;
+  if (player.frameTimer > 6) { player.frame++; player.frameTimer = 0; }
+
+  // Escudo
+  if (shielded) {
+    shieldTimer--;
+    if (shieldTimer <= 0) shielded = false;
+  }
+
+  // Obstáculos / colectibles
+  const playerBox = { x: player.x + 6, y: player.y + 6, w: player.w - 12, h: player.h - 6 };
+
+  obstacles = obstacles.filter(o => {
+    o.x -= speed;
+    if (collides(playerBox, { x: o.x, y: o.y, w: o.w || 28, h: o.h || 28 })) {
+      if (o.isCollectible) {
+        score += o.pts;
+        emitHearts(o.x + 14, o.y, 6);
+        if (o.type === 'letter') speed = Math.min(speed * 1.3, 12);
+        if (o.type === 'flower') { shielded = true; shieldTimer = 200; }
+        return false;
+      } else {
+        if (shielded) { shielded = false; shieldTimer = 0; return false; }
+        state = 'dead';
+        if (score > highScore) highScore = score;
+        setTimeout(() => {
+          showOverlay(
+            '💔 ¡Obstáculo!',
+            `No te rindas... el amor necesita valentía.`,
+            '¡Intentarlo de nuevo! 💪',
+            `<p style="margin:6px 0; color:#c090b0; font-size:0.85em">Puntuación: <strong style="color:#ff9ec4">${score}</strong> &nbsp;|&nbsp; Récord: <strong style="color:#ff9ec4">${highScore}</strong></p>`
+          );
+        }, 300);
+        return false;
+      }
+    }
+    return o.x > -60;
+  });
+
+  updateParticles();
+}
+
+function updateParticles() {
+  heartParticles = heartParticles.filter(p => {
+    p.x += p.vx; p.y += p.vy; p.vy += 0.05; p.life -= 0.025;
+    return p.life > 0;
+  });
+}
+
+function draw() {
+  drawBackground();
+
+  // Boy (ganando o esperando al final)
+  if (state === 'win') {
+    drawBoy(boyWinX, GROUND - 58, true);
+  }
+
+  // Obstáculos
+  obstacles.forEach(drawObstacle);
+
+  // Jugador
+  drawGirl(player.x, player.y, player.frame, player.ducking);
+
+  // Partículas de corazón
+  heartParticles.forEach(p => {
+    ctx.globalAlpha = p.life;
+    ctx.font = `${p.size}px serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText('❤️', p.x, p.y);
+  });
+  ctx.globalAlpha = 1;
+
+  // HUD distancia
+  if (state === 'playing') {
+    const progress = Math.min(score / 2000, 1);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.roundRect(W - 180, 10, 160, 14, 7); ctx.fill();
+    const barGrad = ctx.createLinearGradient(W-178, 0, W-18, 0);
+    barGrad.addColorStop(0, '#ff6ea0');
+    barGrad.addColorStop(1, '#c065ff');
+    ctx.fillStyle = barGrad;
+    ctx.roundRect(W - 178, 12, 156 * progress, 10, 5); ctx.fill();
+    ctx.fillStyle = '#ffcce0'; ctx.font = '11px Nunito'; ctx.textAlign = 'left';
+    ctx.fillText('💕 ' + Math.round(progress*100) + '%', W - 178, 10);
+
+    // Escudo indicador
+    if (shielded) {
+      ctx.fillStyle = 'rgba(255,180,220,0.8)';
+      ctx.font = 'bold 13px Nunito';
+      ctx.textAlign = 'left';
+      ctx.fillText('🌸 Protección activa', 10, 20);
+    }
+  }
+
+  // Win scene overlay hearts
+  if (state === 'win') {
+    ctx.save();
+    ctx.globalAlpha = 0.15 + Math.sin(frameCount*0.05)*0.1;
+    ctx.font = '60px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('💕', W/2, H/2 - 20);
+    ctx.restore();
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ── Controles ──
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); jump(); }
+  if (e.code === 'ArrowDown' || e.code === 'KeyS') player.ducking = true;
+});
+document.addEventListener('keyup', e => {
+  if (e.code === 'ArrowDown' || e.code === 'KeyS') player.ducking = false;
+});
+canvas.addEventListener('touchstart', e => { e.preventDefault(); jump(); }, { passive: false });
+canvas.addEventListener('click', () => jump());
+
+// ── Inicio ──
+startBtn.onclick = () => {
+  overlay.style.display = 'none';
+  reset(true);
+};
+
+reset(false);
+loop();
+</script>
+</body>
+</html>
